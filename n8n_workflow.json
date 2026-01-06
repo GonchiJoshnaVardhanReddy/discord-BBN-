@@ -1,0 +1,563 @@
+{
+    "name": "Bug Bounty Monitor",
+    "nodes": [
+        {
+            "parameters": {
+                "rule": {
+                    "interval": [
+                        {
+                            "field": "hours",
+                            "hours": 6
+                        }
+                    ]
+                }
+            },
+            "id": "e6f8a9b0-1c2d-4e3f-9a0b-1c2d3e4f5a6b",
+            "name": "Schedule",
+            "type": "n8n-nodes-base.scheduleTrigger",
+            "typeVersion": 1,
+            "position": [
+                250,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "url": "https://www.bugcrowd.com/bug-bounty-list/",
+                "options": {
+                    "response": {
+                        "response": {
+                            "responseFormat": "file"
+                        }
+                    }
+                },
+                "headerParameters": {
+                    "parameters": [
+                        {
+                            "name": "User-Agent",
+                            "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) n8n/2.0.3"
+                        }
+                    ]
+                }
+            },
+            "id": "a1b2c3d4-e5f6-7890-a1b2-c3d4e5f67890",
+            "name": "Get Bugcrowd",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 3,
+            "position": [
+                460,
+                140
+            ]
+        },
+        {
+            "parameters": {
+                "url": "https://www.intigriti.com/programs",
+                "options": {
+                    "response": {
+                        "response": {
+                            "responseFormat": "file"
+                        }
+                    }
+                },
+                "headerParameters": {
+                    "parameters": [
+                        {
+                            "name": "User-Agent",
+                            "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) n8n/2.0.3"
+                        }
+                    ]
+                }
+            },
+            "id": "b2c3d4e5-f678-90a1-b2c3-d4e5f67890a1",
+            "name": "Get Intigriti",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 3,
+            "position": [
+                460,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "url": "https://yeswehack.com/programs",
+                "options": {
+                    "response": {
+                        "response": {
+                            "responseFormat": "file"
+                        }
+                    }
+                },
+                "headerParameters": {
+                    "parameters": [
+                        {
+                            "name": "User-Agent",
+                            "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) n8n/2.0.3"
+                        }
+                    ]
+                }
+            },
+            "id": "c3d4e5f6-7890-a1b2-c3d4-e5f67890a1b2",
+            "name": "Get YesWeHack",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 3,
+            "position": [
+                460,
+                460
+            ]
+        },
+        {
+            "parameters": {
+                "sourceData": "binary",
+                "binaryPropertyName": "data",
+                "dataPropertyName": "data",
+                "extractionValues": {
+                    "values": [
+                        {
+                            "key": "name",
+                            "cssSelector": "a[href^=\"/engagements/\"]",
+                            "returnArray": true
+                        },
+                        {
+                            "key": "link",
+                            "cssSelector": "a[href^=\"/engagements/\"]",
+                            "value": "href",
+                            "returnArray": true
+                        }
+                    ]
+                },
+                "options": {
+                    "trimValues": true
+                }
+            },
+            "id": "d4e5f678-90a1-b2c3-d4e5-f67890a1b2c3",
+            "name": "Extract Bugcrowd",
+            "type": "n8n-nodes-base.html",
+            "typeVersion": 1,
+            "position": [
+                680,
+                140
+            ]
+        },
+        {
+            "parameters": {
+                "sourceData": "binary",
+                "binaryPropertyName": "data",
+                "dataPropertyName": "data",
+                "extractionValues": {
+                    "values": [
+                        {
+                            "key": "name",
+                            "cssSelector": "a[href^=\"/programs/\"]",
+                            "returnArray": true
+                        },
+                        {
+                            "key": "link",
+                            "cssSelector": "a[href^=\"/programs/\"]",
+                            "value": "href",
+                            "returnArray": true
+                        }
+                    ]
+                },
+                "options": {
+                    "trimValues": true
+                }
+            },
+            "id": "e5f67890-a1b2-c3d4-e5f6-7890a1b2c3d4",
+            "name": "Extract Intigriti",
+            "type": "n8n-nodes-base.html",
+            "typeVersion": 1,
+            "position": [
+                680,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "sourceData": "binary",
+                "binaryPropertyName": "data",
+                "dataPropertyName": "data",
+                "extractionValues": {
+                    "values": [
+                        {
+                            "key": "name",
+                            "cssSelector": "a[href^=\"/programs/\"]",
+                            "returnArray": true
+                        },
+                        {
+                            "key": "link",
+                            "cssSelector": "a[href^=\"/programs/\"]",
+                            "value": "href",
+                            "returnArray": true
+                        }
+                    ]
+                },
+                "options": {
+                    "trimValues": true
+                }
+            },
+            "id": "f67890a1-b2c3-d4e5-f678-90a1b2c3d4e5",
+            "name": "Extract YesWeHack",
+            "type": "n8n-nodes-base.html",
+            "typeVersion": 1,
+            "position": [
+                680,
+                460
+            ]
+        },
+        {
+            "parameters": {
+                "values": {
+                    "string": [
+                        {
+                            "name": "platform",
+                            "value": "Bugcrowd"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "7g8h9i0j-1k2l-3m4n-5o6p-7q8r9s0t1u2v",
+            "name": "Set Bugcrowd",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 2,
+            "position": [
+                880,
+                140
+            ]
+        },
+        {
+            "parameters": {
+                "values": {
+                    "string": [
+                        {
+                            "name": "platform",
+                            "value": "Intigriti"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "8h9i0j1k-2l3m-4n5o-6p7q-8r9s0t1u2v3w",
+            "name": "Set Intigriti",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 2,
+            "position": [
+                880,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "values": {
+                    "string": [
+                        {
+                            "name": "platform",
+                            "value": "YesWeHack"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "9i0j1k2l-3m4n-5o6p-7q8r-9s0t1u2v3w4x",
+            "name": "Set YesWeHack",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 2,
+            "position": [
+                880,
+                460
+            ]
+        },
+        {
+            "parameters": {
+                "mode": "append"
+            },
+            "id": "0a1b2c3d-4e5f-6789-0a1b-2c3d4e5f6789",
+            "name": "Merge Branches",
+            "type": "n8n-nodes-base.merge",
+            "typeVersion": 2.1,
+            "position": [
+                1100,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "jsCode": "const results = [];\n\nconst items = $input.all();\n\nfor (const item of items) {\n  const names = item.json.name || [];\n  const links = item.json.link || [];\n  const platform = item.json.platform; // Now available from Set nodes\n\n  // Defensive check for array length mismatch\n  const count = Math.min(names.length, links.length);\n\n  for (let i = 0; i < count; i++) {\n    let url = links[i];\n\n    if (url && !url.startsWith('http')) {\n        if (platform === 'Bugcrowd') {\n            url = 'https://www.bugcrowd.com' + url;\n        } else if (platform === 'Intigriti') {\n            url = 'https://www.intigriti.com' + url;\n        } else if (platform === 'YesWeHack') {\n            url = 'https://yeswehack.com' + url;\n        }\n    }\n\n    results.push({\n      json: {\n        name: names[i],\n        link: url,\n        platform: platform\n      }\n    });\n  }\n}\n\nreturn results;"
+            },
+            "id": "1b2c3d4e-5f67-890a-1b2c-3d4e5f67890a",
+            "name": "Normalize Data",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                1300,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "fileSelector": "C:\\n8n\\data\\known_programs.json",
+                "options": {
+                    "continueOnFail": true
+                }
+            },
+            "id": "2c3d4e5f-6789-0a1b-2c3d-4e5f67890a1b",
+            "name": "Read Known Programs",
+            "type": "n8n-nodes-base.readBinaryFile",
+            "typeVersion": 1,
+            "position": [
+                1520,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "jsCode": "const freshPrograms = $items('Normalize Data');\nlet knownPrograms = [];\n\ntry {\n  const knownData = $input.first().binary.data;\n  if (knownData) {\n     // data is base64 encoded binary\n     const jsonString = Buffer.from(knownData.data, 'base64').toString('utf8');\n     knownPrograms = JSON.parse(jsonString);\n  }\n} catch (error) {\n  // File might not exist or be empty on first run\n}\n\nconst newPrograms = [];\nconst isFirstRun = knownPrograms.length === 0;\n\n// Update known list with ANY unknown program\nfor (const item of freshPrograms) {\n  const url = item.json.link;\n  if (!knownPrograms.some(p => p.link === url)) {\n    if (!isFirstRun) {\n       newPrograms.push(item.json);\n    }\n    knownPrograms.push(item.json);\n  }\n}\n\n// Prepare Outputs\n// Output 0: New Items (for Discord)\nconst output0 = newPrograms.map(p => ({ json: p }));\n\n// Output 1: Updated Full List (for File Write)\n// Create one item containing the binary data\nconst updatedJsonString = JSON.stringify(knownPrograms, null, 2);\nconst output1 = [\n  {\n    json: { fileName: \"known_programs.json\" },\n    binary: {\n      data: {\n        data: Buffer.from(updatedJsonString).toString('base64'),\n        mimeType: 'application/json'\n      }\n    }\n  }\n];\n\nreturn [output0, output1];"
+            },
+            "id": "3d4e5f67-890a-1b2c-3d4e-5f67890a1b2c",
+            "name": "Deduplicate",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                1740,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "amount": 300,
+                "unit": "milliseconds"
+            },
+            "id": "4d5e6f7g-8h9i-0j1k-2l3m-4n5o6p7q8r9s",
+            "name": "Wait",
+            "type": "n8n-nodes-base.wait",
+            "typeVersion": 1,
+            "position": [
+                2000,
+                200
+            ]
+        },
+        {
+            "parameters": {
+                "method": "POST",
+                "url": "https://discord.com/api/webhooks/YOUR_NEW_WEBHOOK_URL_HERE",
+                "sendBody": true,
+                "contentType": "json",
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "content",
+                            "value": "🚨 **New Bug Bounty Program!**\n\n**Name:** {{$json.name}}\n**Platform:** {{$json.platform}}\n**Link:** {{$json.link}}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "5f67890a-1b2c-3d4e-5f67-890a1b2c3d4e",
+            "name": "Discord Alert",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.1,
+            "position": [
+                2200,
+                200
+            ]
+        },
+        {
+            "parameters": {
+                "fileSelector": "C:\\n8n\\data\\known_programs.json",
+                "options": {}
+            },
+            "id": "6g7h8i9j-0k1l-2m3n-4o5p-6q7r8s9t0u1v",
+            "name": "Write Known Programs",
+            "type": "n8n-nodes-base.writeBinaryFile",
+            "typeVersion": 1,
+            "position": [
+                2000,
+                400
+            ]
+        }
+    ],
+    "connections": {
+        "Schedule": {
+            "main": [
+                [
+                    {
+                        "node": "Get Bugcrowd",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Get Intigriti",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Get YesWeHack",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Get Bugcrowd": {
+            "main": [
+                [
+                    {
+                        "node": "Extract Bugcrowd",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Get Intigriti": {
+            "main": [
+                [
+                    {
+                        "node": "Extract Intigriti",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Get YesWeHack": {
+            "main": [
+                [
+                    {
+                        "node": "Extract YesWeHack",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Extract Bugcrowd": {
+            "main": [
+                [
+                    {
+                        "node": "Set Bugcrowd",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Extract Intigriti": {
+            "main": [
+                [
+                    {
+                        "node": "Set Intigriti",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Extract YesWeHack": {
+            "main": [
+                [
+                    {
+                        "node": "Set YesWeHack",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Set Bugcrowd": {
+            "main": [
+                [
+                    {
+                        "node": "Merge Branches",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Set Intigriti": {
+            "main": [
+                [
+                    {
+                        "node": "Merge Branches",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Set YesWeHack": {
+            "main": [
+                [
+                    {
+                        "node": "Merge Branches",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Merge Branches": {
+            "main": [
+                [
+                    {
+                        "node": "Normalize Data",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Normalize Data": {
+            "main": [
+                [
+                    {
+                        "node": "Read Known Programs",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Read Known Programs": {
+            "main": [
+                [
+                    {
+                        "node": "Deduplicate",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Deduplicate": {
+            "main": [
+                [
+                    {
+                        "node": "Wait",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Write Known Programs",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Wait": {
+            "main": [
+                [
+                    {
+                        "node": "Discord Alert",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}
