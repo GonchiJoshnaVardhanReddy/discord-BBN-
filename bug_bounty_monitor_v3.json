@@ -1,0 +1,944 @@
+{
+  "name": "Bug Bounty Monitor Pro v3",
+  "nodes": [
+    {
+      "parameters": {},
+      "name": "Reset Trigger (Run Once)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [100, 200],
+      "id": "trigger-reset"
+    },
+    {
+      "parameters": {
+        "jsCode": "// RESET NODE - Run this ONCE to clear all stored data\n// After running, disable or delete this trigger\nconst staticData = $getWorkflowStaticData('global');\n\n// Clear everything\nstaticData.seenPrograms = {};\nstaticData.initialized = false;\nstaticData.lastRun = null;\n\nconsole.log('Static data has been reset! All programs will be treated as new.');\n\nreturn [{ json: { status: 'RESET COMPLETE', message: 'Static data cleared. Run the main workflow now to get all programs.' } }];"
+      },
+      "name": "Reset Static Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [300, 200],
+      "id": "reset-data"
+    },
+    {
+      "parameters": {},
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [100, 400],
+      "id": "trigger-manual"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 4
+            }
+          ]
+        }
+      },
+      "name": "Every 4 Hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [100, 600],
+      "id": "trigger-cron"
+    },
+    {
+      "parameters": {
+        "mode": "passThrough",
+        "output": "input1"
+      },
+      "name": "Merge Triggers",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2.1,
+      "position": [300, 500],
+      "id": "merge-triggers"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "discord_webhook",
+              "name": "discord_webhook",
+              "value": "https://discord.com/api/webhooks/link",
+              "type": "string"
+            },
+            {
+              "id": "first_run_days",
+              "name": "first_run_days",
+              "value": 30,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [500, 500],
+      "id": "config"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Check run status and manage static data\nconst staticData = $getWorkflowStaticData('global');\nconst now = new Date();\n\n// Always use 30-day lookback for date filtering\nconst lookbackDate = new Date(now.getTime() - (30 * 24 * 60 * 60 * 1000));\n\nconst isFirstRun = !staticData.initialized;\n\nif (isFirstRun) {\n  staticData.initialized = true;\n  staticData.lastRun = now.toISOString();\n  staticData.seenPrograms = {};\n  console.log('First run - starting fresh');\n} else {\n  // Check if lastRun is older than 30 days - if so, clean old seen programs\n  const lastRunDate = new Date(staticData.lastRun);\n  const daysSinceLastRun = (now - lastRunDate) / (24 * 60 * 60 * 1000);\n  \n  if (daysSinceLastRun > 7) {\n    // If we haven't run in over a week, clear old programs to allow re-notification\n    console.log(`Last run was ${Math.round(daysSinceLastRun)} days ago - clearing stale data`);\n    staticData.seenPrograms = {};\n  }\n  \n  staticData.lastRun = now.toISOString();\n}\n\nreturn [{\n  json: {\n    isFirstRun: isFirstRun,\n    lookbackDate: lookbackDate.toISOString(),\n    lookbackDays: 30,\n    message: isFirstRun \n      ? 'First run - fetching programs from last 30 days' \n      : 'Checking for new programs (30-day window)'\n  }\n}];"
+      },
+      "name": "Check First Run",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 500],
+      "id": "check-first-run"
+    },
+    {
+      "parameters": {
+        "url": "https://hackerone.com/graphql",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"operationName\": \"DirectoryQuery\",\n  \"variables\": {\n    \"where\": {\n      \"_and\": [\n        {\"offers_bounties\": {\"_eq\": true}},\n        {\"submission_state\": {\"_eq\": \"open\"}},\n        {\"state\": {\"_eq\": \"public_mode\"}}\n      ]\n    },\n    \"first\": 100,\n    \"secureOrderBy\": {\"launched_at\": {\"_direction\": \"DESC\"}}\n  },\n  \"query\": \"query DirectoryQuery($first: Int, $where: FiltersTeamFilterInput, $secureOrderBy: FiltersTeamFilterOrder) { teams(first: $first, where: $where, secureOrderBy: $secureOrderBy) { edges { node { id handle name url currency bounty_table { bounty_low bounty_high } launched_at offers_bounties submission_state structured_scopes(first: 10) { edges { node { asset_type asset_identifier } } } } } } }\"\n}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "name": "Fetch HackerOne",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [950, -200],
+      "id": "fetch-h1",
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "url": "https://bugcrowd.com/engagements.json",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "category",
+              "value": "bug_bounty"
+            },
+            {
+              "name": "sort_by",
+              "value": "promoted"
+            },
+            {
+              "name": "sort_direction",
+              "value": "desc"
+            },
+            {
+              "name": "page[limit]",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "name": "Fetch Bugcrowd",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [950, 0],
+      "id": "fetch-bc",
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "url": "https://api.yeswehack.com/programs",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "page",
+              "value": "1"
+            },
+            {
+              "name": "public",
+              "value": "true"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "name": "Fetch YesWeHack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [950, 200],
+      "id": "fetch-ywh",
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "url": "https://raw.githubusercontent.com/arkadiyt/bounty-targets-data/main/data/intigriti_data.json",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "name": "Fetch Intigriti (GitHub)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [950, 400],
+      "id": "fetch-intigriti",
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "url": "https://raw.githubusercontent.com/arkadiyt/bounty-targets-data/main/data/hackenproof_data.json",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "name": "Fetch HackenProof (GitHub)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [950, 600],
+      "id": "fetch-hackenproof",
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "url": "https://raw.githubusercontent.com/arkadiyt/bounty-targets-data/main/data/immunefi_data.json",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "name": "Fetch Immunefi (GitHub)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [950, 800],
+      "id": "fetch-immunefi",
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "url": "https://raw.githubusercontent.com/arkadiyt/bounty-targets-data/main/data/federacy_data.json",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "name": "Fetch Federacy (GitHub)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [950, 1000],
+      "id": "fetch-federacy",
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "url": "https://code4rena.com/api/v0/contests",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "name": "Fetch Code4rena",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [950, 1200],
+      "id": "fetch-c4",
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "url": "https://app.sherlock.xyz/api/contests",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "name": "Fetch Sherlock",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [950, 1400],
+      "id": "fetch-sherlock",
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "url": "https://app.hats.finance/vaults",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "name": "Fetch Hats Finance",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [950, 1600],
+      "id": "fetch-hats",
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "url": "https://www.openbugbounty.org/rss/latest.xml",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "name": "Fetch Open Bug Bounty (RSS)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [950, 1800],
+      "id": "fetch-obb",
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse HackerOne GraphQL Response\nconst input = $input.first();\n\ntry {\n  const teams = input.json?.data?.teams?.edges || [];\n  const programs = [];\n  \n  console.log(`HackerOne: Found ${teams.length} programs in API response`);\n  \n  for (const edge of teams) {\n    const node = edge.node;\n    if (!node) continue;\n    \n    // Get scope summary\n    const scopes = node.structured_scopes?.edges || [];\n    const scopeTypes = [...new Set(scopes.map(s => s.node?.asset_type).filter(Boolean))];\n    const scopeSummary = scopeTypes.slice(0, 3).join(', ') || 'Various';\n    \n    // Get bounty range\n    const bountyLow = node.bounty_table?.bounty_low || 0;\n    const bountyHigh = node.bounty_table?.bounty_high || 0;\n    \n    programs.push({\n      json: {\n        id: 'hackerone:' + node.handle,\n        name: node.name || node.handle,\n        platform: 'HackerOne',\n        url: 'https://hackerone.com/' + node.handle,\n        bountyMin: bountyLow,\n        bountyMax: bountyHigh,\n        bountyRange: bountyLow && bountyHigh \n          ? `$${bountyLow.toLocaleString()} - $${bountyHigh.toLocaleString()}` \n          : 'Bounties available',\n        launchDate: node.launched_at || 'Unknown',\n        scopeSummary: scopeSummary,\n        currency: node.currency || 'USD'\n      }\n    });\n  }\n  \n  if (programs.length === 0) {\n    return [{ json: { skip: true, platform: 'HackerOne', reason: 'No programs found' } }];\n  }\n  \n  return programs;\n} catch (e) {\n  return [{ json: { skip: true, platform: 'HackerOne', error: e.message } }];\n}"
+      },
+      "name": "Parse HackerOne",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, -200],
+      "id": "parse-h1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse Bugcrowd JSON Response\nconst input = $input.first();\n\ntry {\n  const engagements = input.json?.engagements || [];\n  const programs = [];\n  const seenIds = new Set();\n  \n  console.log(`Bugcrowd: Found ${engagements.length} engagements in API response`);\n  \n  for (const p of engagements) {\n    if (!p || !p.name) continue;\n    \n    // Only public programs\n    if (p.accessStatus === 'private') continue;\n    \n    // Generate unique ID using multiple fallbacks\n    const programCode = p.code || p.programCode || '';\n    const briefUrl = p.briefUrl || '';\n    const urlSlug = briefUrl.replace('/engagements/', '').replace('/', '');\n    const nameSlug = p.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').substring(0, 50);\n    \n    // Use the most unique identifier available\n    let uniqueId = programCode || urlSlug || nameSlug;\n    if (!uniqueId) uniqueId = 'unknown-' + Math.random().toString(36).substring(7);\n    \n    const fullId = 'bugcrowd:' + uniqueId;\n    \n    // Skip if we've already seen this program in this batch\n    if (seenIds.has(fullId)) continue;\n    seenIds.add(fullId);\n    \n    // Get bounty info from rewardSummary\n    const minReward = p.rewardSummary?.minReward || '';\n    const maxReward = p.rewardSummary?.maxReward || '';\n    const bountyRange = p.rewardSummary?.summary || 'Bounties available';\n    \n    // Parse bounty amounts\n    let bountyMin = 0;\n    let bountyMax = 0;\n    if (minReward) {\n      const minMatch = String(minReward).match(/\\$?([\\d,]+)/);\n      if (minMatch) bountyMin = parseInt(minMatch[1].replace(/,/g, ''));\n    }\n    if (maxReward) {\n      const maxMatch = String(maxReward).match(/\\$?([\\d,]+)/);\n      if (maxMatch) bountyMax = parseInt(maxMatch[1].replace(/,/g, ''));\n    }\n    \n    programs.push({\n      json: {\n        id: fullId,\n        name: p.name,\n        platform: 'Bugcrowd',\n        url: briefUrl ? 'https://bugcrowd.com' + briefUrl : 'https://bugcrowd.com',\n        bountyMin: bountyMin,\n        bountyMax: bountyMax,\n        bountyRange: bountyRange,\n        launchDate: p.startedAt || p.createdAt || 'Active',\n        scopeSummary: p.industryName || 'Various'\n      }\n    });\n  }\n  \n  console.log(`Bugcrowd: Parsed ${programs.length} public programs`);\n  \n  if (programs.length === 0) {\n    return [{ json: { skip: true, platform: 'Bugcrowd', reason: 'No programs found' } }];\n  }\n  \n  return programs;\n} catch (e) {\n  console.log(`Bugcrowd error: ${e.message}`);\n  return [{ json: { skip: true, platform: 'Bugcrowd', error: e.message } }];\n}"
+      },
+      "name": "Parse Bugcrowd",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 0],
+      "id": "parse-bc"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse YesWeHack JSON Response\nconst input = $input.first();\n\ntry {\n  const items = input.json?.items || [];\n  const programs = [];\n  \n  console.log(`YesWeHack: Found ${items.length} programs in API response`);\n  \n  for (const p of items) {\n    if (!p) continue;\n    \n    // Only public programs with bounties\n    if (p.public === false) continue;\n    \n    // Determine bounty range\n    let bountyRange = 'Hall of Fame';\n    if (p.bounty === true && p.bounty_reward_min && p.bounty_reward_max) {\n      bountyRange = `€${p.bounty_reward_min.toLocaleString()} - €${p.bounty_reward_max.toLocaleString()}`;\n    } else if (p.bounty === true) {\n      bountyRange = 'Bounties available';\n    }\n    \n    programs.push({\n      json: {\n        id: 'yeswehack:' + p.slug,\n        name: p.title || p.slug,\n        platform: 'YesWeHack',\n        url: 'https://yeswehack.com/programs/' + p.slug,\n        bountyMin: p.bounty_reward_min || 0,\n        bountyMax: p.bounty_reward_max || 0,\n        bountyRange: bountyRange,\n        launchDate: p.last_update_at || 'Active',\n        scopeSummary: p.business_unit || 'Various'\n      }\n    });\n  }\n  \n  console.log(`YesWeHack: Parsed ${programs.length} public programs`);\n  \n  if (programs.length === 0) {\n    return [{ json: { skip: true, platform: 'YesWeHack', reason: 'No programs found' } }];\n  }\n  \n  return programs;\n} catch (e) {\n  console.log(`YesWeHack error: ${e.message}`);\n  return [{ json: { skip: true, platform: 'YesWeHack', error: e.message } }];\n}"
+      },
+      "name": "Parse YesWeHack",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 200],
+      "id": "parse-ywh"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse Intigriti from GitHub bounty-targets-data\nconst input = $input.first();\n\ntry {\n  // The GitHub data is an array of program objects\n  const programs = [];\n  const data = Array.isArray(input.json) ? input.json : [];\n  \n  for (const p of data) {\n    if (!p || !p.name) continue;\n    \n    // Get bounty range\n    let bountyMin = p.min_bounty || 0;\n    let bountyMax = p.max_bounty || 0;\n    let bountyRange = 'Bounties available';\n    if (bountyMin && bountyMax) {\n      bountyRange = `€${bountyMin.toLocaleString()} - €${bountyMax.toLocaleString()}`;\n    } else if (bountyMax) {\n      bountyRange = `Up to €${bountyMax.toLocaleString()}`;\n    }\n    \n    // Get scope types\n    const targets = p.targets?.in_scope || [];\n    const scopeTypes = [...new Set(targets.map(t => t.type).filter(Boolean))];\n    const scopeSummary = scopeTypes.slice(0, 3).join(', ') || 'Web, API, Mobile';\n    \n    programs.push({\n      json: {\n        id: 'intigriti:' + (p.handle || p.name.toLowerCase().replace(/\\s+/g, '-')),\n        name: p.name,\n        platform: 'Intigriti',\n        url: p.url || `https://app.intigriti.com/researcher/programs/${p.company_handle}/${p.handle}/detail`,\n        bountyMin: bountyMin,\n        bountyMax: bountyMax,\n        bountyRange: bountyRange,\n        launchDate: 'Active',\n        scopeSummary: scopeSummary\n      }\n    });\n  }\n  \n  if (programs.length === 0) {\n    return [{ json: { skip: true, platform: 'Intigriti', reason: 'No programs in GitHub data' } }];\n  }\n  \n  return programs;\n} catch (e) {\n  return [{ json: { skip: true, platform: 'Intigriti', error: e.message } }];\n}"
+      },
+      "name": "Parse Intigriti",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 400],
+      "id": "parse-intigriti"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse HackenProof from GitHub bounty-targets-data\nconst input = $input.first();\n\ntry {\n  const programs = [];\n  const data = Array.isArray(input.json) ? input.json : [];\n  \n  for (const p of data) {\n    if (!p || !p.name) continue;\n    \n    // Get bounty range\n    let bountyMin = p.min_bounty || 0;\n    let bountyMax = p.max_bounty || 0;\n    let bountyRange = 'Bounties available';\n    if (bountyMin && bountyMax) {\n      bountyRange = `$${bountyMin.toLocaleString()} - $${bountyMax.toLocaleString()}`;\n    } else if (bountyMax) {\n      bountyRange = `Up to $${bountyMax.toLocaleString()}`;\n    }\n    \n    // Get scope from targets\n    const targets = p.targets?.in_scope || [];\n    const scopeTypes = [...new Set(targets.map(t => t.type).filter(Boolean))];\n    const scopeSummary = scopeTypes.slice(0, 3).join(', ') || 'Blockchain, Web3';\n    \n    programs.push({\n      json: {\n        id: 'hackenproof:' + (p.handle || p.name.toLowerCase().replace(/\\s+/g, '-')),\n        name: p.name,\n        platform: 'HackenProof',\n        url: p.url || 'https://hackenproof.com/programs/' + (p.handle || p.name.toLowerCase().replace(/\\s+/g, '-')),\n        bountyMin: bountyMin,\n        bountyMax: bountyMax,\n        bountyRange: bountyRange,\n        launchDate: 'Active',\n        scopeSummary: scopeSummary\n      }\n    });\n  }\n  \n  if (programs.length === 0) {\n    return [{ json: { skip: true, platform: 'HackenProof', reason: 'No programs in GitHub data' } }];\n  }\n  \n  return programs;\n} catch (e) {\n  return [{ json: { skip: true, platform: 'HackenProof', error: e.message } }];\n}"
+      },
+      "name": "Parse HackenProof",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 600],
+      "id": "parse-hackenproof"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse Immunefi from GitHub bounty-targets-data\nconst input = $input.first();\n\ntry {\n  const programs = [];\n  const data = Array.isArray(input.json) ? input.json : [];\n  \n  for (const p of data) {\n    if (!p || !p.name) continue;\n    \n    // Get bounty range - Immunefi usually shows max bounty\n    let bountyMax = p.max_bounty || 0;\n    let bountyRange = 'Bounties available';\n    if (bountyMax) {\n      bountyRange = `Up to $${bountyMax.toLocaleString()}`;\n    }\n    \n    // Get scope from targets\n    const targets = p.targets?.in_scope || [];\n    const scopeTypes = [...new Set(targets.map(t => t.type).filter(Boolean))];\n    const scopeSummary = scopeTypes.slice(0, 3).join(', ') || 'Smart Contracts, DeFi';\n    \n    programs.push({\n      json: {\n        id: 'immunefi:' + (p.handle || p.name.toLowerCase().replace(/\\s+/g, '-')),\n        name: p.name,\n        platform: 'Immunefi',\n        url: p.url || 'https://immunefi.com/bug-bounty/' + (p.handle || p.name.toLowerCase().replace(/\\s+/g, '-')),\n        bountyMin: 0,\n        bountyMax: bountyMax,\n        bountyRange: bountyRange,\n        launchDate: 'Active',\n        scopeSummary: scopeSummary\n      }\n    });\n  }\n  \n  if (programs.length === 0) {\n    return [{ json: { skip: true, platform: 'Immunefi', reason: 'No programs in GitHub data' } }];\n  }\n  \n  return programs;\n} catch (e) {\n  return [{ json: { skip: true, platform: 'Immunefi', error: e.message } }];\n}"
+      },
+      "name": "Parse Immunefi",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 800],
+      "id": "parse-immunefi"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse Federacy from GitHub bounty-targets-data\nconst input = $input.first();\n\ntry {\n  const programs = [];\n  const data = Array.isArray(input.json) ? input.json : [];\n  \n  for (const p of data) {\n    if (!p || !p.name) continue;\n    \n    // Get bounty range\n    let bountyMin = p.min_bounty || 0;\n    let bountyMax = p.max_bounty || 0;\n    let bountyRange = 'Bounties available';\n    if (bountyMin && bountyMax) {\n      bountyRange = `$${bountyMin.toLocaleString()} - $${bountyMax.toLocaleString()}`;\n    } else if (bountyMax) {\n      bountyRange = `Up to $${bountyMax.toLocaleString()}`;\n    }\n    \n    // Get scope from targets\n    const targets = p.targets?.in_scope || [];\n    const scopeTypes = [...new Set(targets.map(t => t.type).filter(Boolean))];\n    const scopeSummary = scopeTypes.slice(0, 3).join(', ') || 'Web, API';\n    \n    programs.push({\n      json: {\n        id: 'federacy:' + (p.handle || p.name.toLowerCase().replace(/\\s+/g, '-')),\n        name: p.name,\n        platform: 'Federacy',\n        url: p.url || 'https://www.federacy.com/programs',\n        bountyMin: bountyMin,\n        bountyMax: bountyMax,\n        bountyRange: bountyRange,\n        launchDate: 'Active',\n        scopeSummary: scopeSummary\n      }\n    });\n  }\n  \n  if (programs.length === 0) {\n    return [{ json: { skip: true, platform: 'Federacy', reason: 'No programs in GitHub data' } }];\n  }\n  \n  return programs;\n} catch (e) {\n  return [{ json: { skip: true, platform: 'Federacy', error: e.message } }];\n}"
+      },
+      "name": "Parse Federacy",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 1000],
+      "id": "parse-federacy"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse Code4rena JSON Response\nconst input = $input.first();\n\ntry {\n  const contests = input.json || [];\n  const programs = [];\n  \n  const items = Array.isArray(contests) ? contests : (contests.data || []);\n  \n  for (const c of items) {\n    if (!c) continue;\n    \n    // Get prize pool\n    const prize = c.amount || c.prize || c.totalPrize || c.total_prize || 0;\n    \n    programs.push({\n      json: {\n        id: 'code4rena:' + (c.contestid || c.id || c.slug || c.title?.toLowerCase().replace(/\\s+/g, '-')),\n        name: c.title || c.name || c.sponsor,\n        platform: 'Code4rena',\n        url: c.url || 'https://code4rena.com/audits/' + (c.slug || c.contestid),\n        bountyMin: 0,\n        bountyMax: prize,\n        bountyRange: prize ? `$${prize.toLocaleString()} pot` : 'Audit contest',\n        launchDate: c.start_time || c.startDate || 'Upcoming',\n        scopeSummary: 'Smart Contracts, DeFi'\n      }\n    });\n  }\n  \n  if (programs.length === 0) {\n    return [{ json: { skip: true, platform: 'Code4rena', reason: 'No contests found' } }];\n  }\n  \n  return programs;\n} catch (e) {\n  return [{ json: { skip: true, platform: 'Code4rena', error: e.message } }];\n}"
+      },
+      "name": "Parse Code4rena",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 1200],
+      "id": "parse-c4"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse Sherlock JSON Response\nconst input = $input.first();\n\ntry {\n  const contests = input.json || [];\n  const programs = [];\n  \n  const items = Array.isArray(contests) ? contests : (contests.data || contests.contests || []);\n  \n  for (const c of items) {\n    if (!c) continue;\n    \n    const prize = c.prizePool || c.prize_pool || c.rewards || 0;\n    \n    programs.push({\n      json: {\n        id: 'sherlock:' + (c.id || c.name?.toLowerCase().replace(/\\s+/g, '-')),\n        name: c.title || c.name,\n        platform: 'Sherlock',\n        url: c.url || 'https://app.sherlock.xyz/audits/contests/' + c.id,\n        bountyMin: 0,\n        bountyMax: prize,\n        bountyRange: prize ? `$${prize.toLocaleString()} pot` : 'Audit contest',\n        launchDate: c.starts || c.startDate || 'Active',\n        scopeSummary: 'Smart Contracts, DeFi Security'\n      }\n    });\n  }\n  \n  if (programs.length === 0) {\n    return [{ json: { skip: true, platform: 'Sherlock', reason: 'No contests found' } }];\n  }\n  \n  return programs;\n} catch (e) {\n  return [{ json: { skip: true, platform: 'Sherlock', error: e.message } }];\n}"
+      },
+      "name": "Parse Sherlock",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 1400],
+      "id": "parse-sherlock"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse Hats Finance JSON Response\nconst input = $input.first();\n\ntry {\n  const vaults = input.json || [];\n  const programs = [];\n  \n  const items = Array.isArray(vaults) ? vaults : (vaults.data || vaults.vaults || []);\n  \n  for (const v of items) {\n    if (!v) continue;\n    \n    // Only active vaults\n    if (v.status && v.status !== 'active') continue;\n    \n    const maxBounty = v.maxBounty || v.max_bounty || v.totalRewards || 0;\n    \n    programs.push({\n      json: {\n        id: 'hats:' + (v.id || v.name?.toLowerCase().replace(/\\s+/g, '-')),\n        name: v.name || v.title || v.protocol,\n        platform: 'Hats Finance',\n        url: v.url || 'https://app.hats.finance/vaults/' + v.id,\n        bountyMin: 0,\n        bountyMax: maxBounty,\n        bountyRange: maxBounty ? `Up to $${maxBounty.toLocaleString()}` : 'Bounties available',\n        launchDate: v.createdAt || 'Active',\n        scopeSummary: 'Smart Contracts, DeFi'\n      }\n    });\n  }\n  \n  if (programs.length === 0) {\n    return [{ json: { skip: true, platform: 'Hats Finance', reason: 'No vaults found' } }];\n  }\n  \n  return programs;\n} catch (e) {\n  return [{ json: { skip: true, platform: 'Hats Finance', error: e.message } }];\n}"
+      },
+      "name": "Parse Hats Finance",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 1600],
+      "id": "parse-hats"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse Open Bug Bounty RSS Feed\nconst input = $input.first();\n\ntry {\n  const xmlData = typeof input.json === 'string' ? input.json : (input.json?.data || '');\n  const programs = [];\n  \n  // Parse RSS items using regex\n  const itemRegex = /<item>([\\s\\S]*?)<\\/item>/gi;\n  const titleRegex = /<title><!\\[CDATA\\[(.+?)\\]\\]><\\/title>|<title>(.+?)<\\/title>/i;\n  const linkRegex = /<link>(.+?)<\\/link>/i;\n  const pubDateRegex = /<pubDate>(.+?)<\\/pubDate>/i;\n  const descRegex = /<description><!\\[CDATA\\[(.+?)\\]\\]><\\/description>|<description>(.+?)<\\/description>/i;\n  \n  let match;\n  while ((match = itemRegex.exec(xmlData)) !== null) {\n    const itemXml = match[1];\n    \n    const titleMatch = itemXml.match(titleRegex);\n    const linkMatch = itemXml.match(linkRegex);\n    const pubDateMatch = itemXml.match(pubDateRegex);\n    \n    const title = titleMatch ? (titleMatch[1] || titleMatch[2]) : '';\n    const link = linkMatch ? linkMatch[1] : '';\n    const pubDate = pubDateMatch ? pubDateMatch[1] : '';\n    \n    if (title && link) {\n      programs.push({\n        json: {\n          id: 'openbugbounty:' + link.split('/').pop(),\n          name: title.substring(0, 100),\n          platform: 'Open Bug Bounty',\n          url: link,\n          bountyMin: 0,\n          bountyMax: 0,\n          bountyRange: 'Recognition / Responsible Disclosure',\n          launchDate: pubDate || 'Recent',\n          scopeSummary: 'Websites, XSS, Vulnerabilities'\n        }\n      });\n    }\n  }\n  \n  if (programs.length === 0) {\n    return [{ json: { skip: true, platform: 'Open Bug Bounty', reason: 'No items in RSS feed' } }];\n  }\n  \n  // Limit to most recent 20\n  return programs.slice(0, 20);\n} catch (e) {\n  return [{ json: { skip: true, platform: 'Open Bug Bounty', error: e.message } }];\n}"
+      },
+      "name": "Parse Open Bug Bounty",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 1800],
+      "id": "parse-obb"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Static entries for major corporate programs\n// These will be deduplicated by the Deduplicate & Filter node\n// So they won't spam - only show once when first seen\n\nconst programs = [\n  {\n    json: {\n      id: 'google:vrp',\n      name: 'Google Vulnerability Reward Program',\n      platform: 'Google VRP',\n      url: 'https://bughunters.google.com/',\n      bountyMin: 100,\n      bountyMax: 31337,\n      bountyRange: '$100 - $31,337+',\n      launchDate: 'Ongoing',\n      scopeSummary: 'Web, Android, Chrome, Cloud'\n    }\n  },\n  {\n    json: {\n      id: 'meta:whitehat',\n      name: 'Meta Bug Bounty Program',\n      platform: 'Meta',\n      url: 'https://www.facebook.com/whitehat',\n      bountyMin: 500,\n      bountyMax: 50000,\n      bountyRange: '$500 - $50,000+',\n      launchDate: 'Ongoing',\n      scopeSummary: 'Facebook, Instagram, WhatsApp'\n    }\n  },\n  {\n    json: {\n      id: 'apple:security',\n      name: 'Apple Security Bounty',\n      platform: 'Apple',\n      url: 'https://security.apple.com/',\n      bountyMin: 5000,\n      bountyMax: 2000000,\n      bountyRange: '$5,000 - $2,000,000',\n      launchDate: 'Ongoing',\n      scopeSummary: 'iOS, macOS, watchOS, iCloud'\n    }\n  },\n  {\n    json: {\n      id: 'microsoft:msrc',\n      name: 'Microsoft Bug Bounty Program',\n      platform: 'Microsoft',\n      url: 'https://www.microsoft.com/en-us/msrc/bounty',\n      bountyMin: 500,\n      bountyMax: 250000,\n      bountyRange: '$500 - $250,000',\n      launchDate: 'Ongoing',\n      scopeSummary: 'Azure, Windows, Office 365, Edge'\n    }\n  },\n  {\n    json: {\n      id: 'github:security',\n      name: 'GitHub Security Bug Bounty',\n      platform: 'GitHub',\n      url: 'https://bounty.github.com/',\n      bountyMin: 617,\n      bountyMax: 30000,\n      bountyRange: '$617 - $30,000+',\n      launchDate: 'Ongoing',\n      scopeSummary: 'GitHub.com, Enterprise, Actions'\n    }\n  },\n  {\n    json: {\n      id: 'gitlab:hackerone',\n      name: 'GitLab Bug Bounty Program',\n      platform: 'GitLab',\n      url: 'https://hackerone.com/gitlab',\n      bountyMin: 100,\n      bountyMax: 35000,\n      bountyRange: '$100 - $35,000',\n      launchDate: 'Ongoing',\n      scopeSummary: 'GitLab.com, Self-Managed, Runner'\n    }\n  },\n  {\n    json: {\n      id: 'amazon:aws-security',\n      name: 'AWS Vulnerability Disclosure',\n      platform: 'Amazon AWS',\n      url: 'https://aws.amazon.com/security/vulnerability-reporting/',\n      bountyMin: 0,\n      bountyMax: 25000,\n      bountyRange: 'Up to $25,000',\n      launchDate: 'Ongoing',\n      scopeSummary: 'AWS Services, Cloud Infrastructure'\n    }\n  },\n  {\n    json: {\n      id: 'tesla:bugcrowd',\n      name: 'Tesla Bug Bounty Program',\n      platform: 'Tesla',\n      url: 'https://bugcrowd.com/tesla',\n      bountyMin: 100,\n      bountyMax: 15000,\n      bountyRange: '$100 - $15,000',\n      launchDate: 'Ongoing',\n      scopeSummary: 'Vehicle, Energy, Web'\n    }\n  },\n  {\n    json: {\n      id: 'uber:hackerone',\n      name: 'Uber Bug Bounty Program',\n      platform: 'Uber',\n      url: 'https://hackerone.com/uber',\n      bountyMin: 500,\n      bountyMax: 50000,\n      bountyRange: '$500 - $50,000',\n      launchDate: 'Ongoing',\n      scopeSummary: 'Ride, Eats, Freight, API'\n    }\n  },\n  {\n    json: {\n      id: 'paypal:hackerone',\n      name: 'PayPal Bug Bounty Program',\n      platform: 'PayPal',\n      url: 'https://hackerone.com/paypal',\n      bountyMin: 50,\n      bountyMax: 30000,\n      bountyRange: '$50 - $30,000',\n      launchDate: 'Ongoing',\n      scopeSummary: 'Payments, Venmo, Braintree'\n    }\n  }\n];\n\nreturn programs;"
+      },
+      "name": "Corporate Programs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 2000],
+      "id": "corporate-programs"
+    },
+    {
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 12,
+        "options": {}
+      },
+      "name": "Merge All Programs",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [1500, 900],
+      "id": "merge-all"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Filter out skip items and deduplicate against stored programs\nconst staticData = $getWorkflowStaticData('global');\nif (!staticData.seenPrograms) staticData.seenPrograms = {};\n\nconst allItems = $input.all();\nconst newPrograms = [];\nconst now = new Date().toISOString();\n\n// Track IDs seen in THIS run to prevent duplicates within same batch\nconst seenThisRun = new Set();\n\n// Track stats per platform\nconst platformStats = {};\n\nlet totalChecked = 0;\nlet skipped = 0;\nlet duplicates = 0;\nlet batchDuplicates = 0;\n\nfor (const item of allItems) {\n  totalChecked++;\n  \n  const platform = item.json.platform || 'Unknown';\n  if (!platformStats[platform]) {\n    platformStats[platform] = { checked: 0, new: 0, duplicate: 0, skipped: 0 };\n  }\n  platformStats[platform].checked++;\n  \n  // Skip items marked to skip\n  if (item.json.skip) {\n    skipped++;\n    platformStats[platform].skipped++;\n    continue;\n  }\n  if (!item.json.id || !item.json.name) {\n    skipped++;\n    platformStats[platform].skipped++;\n    continue;\n  }\n  \n  const programId = item.json.id;\n  \n  // Also create a normalized name-based ID to catch duplicates with different IDs\n  const normalizedName = (item.json.name || '').toLowerCase().replace(/[^a-z0-9]/g, '').substring(0, 40);\n  const platformPrefix = (platform || 'unknown').toLowerCase().replace(/\\\\s+/g, '');\n  const nameBasedId = platformPrefix + ':name:' + normalizedName;\n  \n  // Check if we've seen this in current batch (prevents same program appearing twice)\n  if (seenThisRun.has(programId) || seenThisRun.has(nameBasedId)) {\n    batchDuplicates++;\n    platformStats[platform].duplicate++;\n    continue;\n  }\n  \n  // Check if we've seen this program before (persistent storage)\n  if (staticData.seenPrograms[programId] || staticData.seenPrograms[nameBasedId]) {\n    duplicates++;\n    platformStats[platform].duplicate++;\n    continue;\n  }\n  \n  // Mark as seen in this batch\n  seenThisRun.add(programId);\n  seenThisRun.add(nameBasedId);\n  \n  // New program - add to results and mark as seen in persistent storage\n  staticData.seenPrograms[programId] = {\n    firstSeen: now,\n    name: item.json.name,\n    platform: platform\n  };\n  staticData.seenPrograms[nameBasedId] = {\n    firstSeen: now,\n    name: item.json.name,\n    platform: platform\n  };\n  \n  platformStats[platform].new++;\n  newPrograms.push(item);\n}\n\n// Clean up old entries (keep last 3000 to prevent memory issues)\nconst programIds = Object.keys(staticData.seenPrograms);\nif (programIds.length > 3000) {\n  const sorted = programIds.sort((a, b) => {\n    const dateA = new Date(staticData.seenPrograms[a].firstSeen);\n    const dateB = new Date(staticData.seenPrograms[b].firstSeen);\n    return dateB - dateA;\n  });\n  \n  const toKeep = new Set(sorted.slice(0, 2000));\n  for (const id of programIds) {\n    if (!toKeep.has(id)) {\n      delete staticData.seenPrograms[id];\n    }\n  }\n}\n\n// Log platform stats for debugging\nconst statsStr = Object.entries(platformStats).map(([p, s]) => `${p}: ${s.checked} checked, ${s.new} new`).join('; ');\nconsole.log(`Platform stats: ${statsStr}`);\nconsole.log(`Total: Checked ${totalChecked}, skipped ${skipped}, duplicates ${duplicates}, batch dupes ${batchDuplicates}, new ${newPrograms.length}`);\n\nif (newPrograms.length === 0) {\n  return [{\n    json: {\n      noNewPrograms: true,\n      message: 'No new bug bounty programs found this run',\n      totalChecked: totalChecked,\n      skipped: skipped,\n      duplicates: duplicates + batchDuplicates,\n      totalTracked: Object.keys(staticData.seenPrograms).length,\n      platformStats: platformStats\n    }\n  }];\n}\n\nreturn newPrograms;"
+      },
+      "name": "Deduplicate & Filter",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1700, 900],
+      "id": "deduplicate"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "check-no-new",
+              "leftValue": "={{ $json.noNewPrograms }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Has New Programs?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1900, 900],
+      "id": "check-new"
+    },
+    {
+      "parameters": {
+        "jsCode": "// No new programs found - just log and end silently\n// No Discord message will be sent\nconst item = $input.first();\nconst stats = item.json;\n\nconsole.log(`No new programs. Checked: ${stats.totalChecked}, Duplicates: ${stats.duplicates}, Tracked: ${stats.totalTracked}`);\n\n// Return empty to end workflow silently - no notification\nreturn [];"
+      },
+      "name": "No New Programs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2100, 800],
+      "id": "no-new"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.discord_webhook }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "name": "Send Status Message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2300, 800],
+      "id": "discord-status",
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Format Discord embed for ALL programs\nconst allItems = $input.all();\nconst results = [];\n\n// Platform colors (hex as decimal)\nconst platformColors = {\n  'HackerOne': 0x7B2481,\n  'Bugcrowd': 0xF26822,\n  'Intigriti': 0x00A86B,\n  'YesWeHack': 0x2E86AB,\n  'HackenProof': 0x00D1B2,\n  'Immunefi': 0x2962FF,\n  'Code4rena': 0x1A1A1A,\n  'Sherlock': 0x8B5CF6,\n  'Hats Finance': 0x22C55E,\n  'Open Bug Bounty': 0xEF4444,\n  'Federacy': 0x6366F1,\n  'Google VRP': 0x4285F4,\n  'Meta': 0x1877F2,\n  'Apple': 0xA2AAAD,\n  'Microsoft': 0x00A4EF,\n  'GitHub': 0x24292E,\n  'GitLab': 0xFC6D26\n};\n\nfor (const item of allItems) {\n  const p = item.json;\n  \n  // Skip invalid items\n  if (!p || !p.name || p.skip) continue;\n  \n  // Format launch date nicely\n  let launchDateFormatted = p.launchDate || 'Active';\n  if (p.launchDate && p.launchDate !== 'Unknown' && p.launchDate !== 'Ongoing' && p.launchDate !== 'Active' && p.launchDate !== 'Recent' && p.launchDate !== 'Upcoming') {\n    try {\n      const date = new Date(p.launchDate);\n      if (!isNaN(date.getTime())) {\n        launchDateFormatted = date.toLocaleDateString('en-US', {\n          year: 'numeric',\n          month: 'short',\n          day: 'numeric'\n        });\n      }\n    } catch (e) {\n      launchDateFormatted = p.launchDate;\n    }\n  }\n  \n  const color = platformColors[p.platform] || 0x5865F2;\n  \n  // Truncate name if too long\n  const displayName = String(p.name || 'Unknown Program');\n  const truncatedName = displayName.length > 200 ? displayName.substring(0, 197) + '...' : displayName;\n  \n  // Handle scopeSummary - could be string or array\n  let scopeText = 'Various';\n  if (p.scopeSummary) {\n    if (Array.isArray(p.scopeSummary)) {\n      scopeText = p.scopeSummary.slice(0, 3).join(', ');\n    } else if (typeof p.scopeSummary === 'string') {\n      scopeText = p.scopeSummary;\n    } else {\n      scopeText = String(p.scopeSummary);\n    }\n  }\n  scopeText = scopeText.substring(0, 100);\n  \n  // Build Discord embed payload\n  results.push({\n    json: {\n      embeds: [{\n        title: `🆕 ${truncatedName}`,\n        url: p.url,\n        color: color,\n        fields: [\n          {\n            name: '🏢 Platform',\n            value: String(p.platform || 'Unknown'),\n            inline: true\n          },\n          {\n            name: '💰 Bounty Range',\n            value: String(p.bountyRange || 'Not disclosed'),\n            inline: true\n          },\n          {\n            name: '📅 Launch Date',\n            value: String(launchDateFormatted),\n            inline: true\n          },\n          {\n            name: '🎯 Scope',\n            value: scopeText,\n            inline: false\n          }\n        ],\n        footer: {\n          text: '🔍 Bug Bounty Monitor Pro v3'\n        },\n        timestamp: new Date().toISOString()\n      }]\n    }\n  });\n}\n\nconsole.log(`Formatted ${results.length} Discord embeds from ${allItems.length} input items`);\n\nif (results.length === 0) {\n  return [{ json: { skip: true, message: 'No valid programs to format' } }];\n}\n\nreturn results;"
+      },
+      "name": "Format Discord Embed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2100, 1000],
+      "id": "format-embed"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.discord_webhook }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "name": "Send Discord Notification",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2300, 1000],
+      "id": "discord-send",
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "amount": 2,
+        "unit": "seconds"
+      },
+      "name": "Rate Limit Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [2500, 1000],
+      "id": "rate-limit",
+      "webhookId": "rate-limit-webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Workflow completion summary\nconst items = $input.all();\nconsole.log(`Workflow complete. Sent ${items.length} notifications.`);\nreturn [{ json: { status: 'complete', notificationsSent: items.length } }];"
+      },
+      "name": "Complete",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2700, 1000],
+      "id": "complete"
+    }
+  ],
+  "connections": {
+    "Reset Trigger (Run Once)": {
+      "main": [
+        [
+          { "node": "Reset Static Data", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Manual Trigger": {
+      "main": [
+        [
+          { "node": "Merge Triggers", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Every 4 Hours": {
+      "main": [
+        [
+          { "node": "Merge Triggers", "type": "main", "index": 1 }
+        ]
+      ]
+    },
+    "Merge Triggers": {
+      "main": [
+        [
+          { "node": "Config", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          { "node": "Check First Run", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Check First Run": {
+      "main": [
+        [
+          { "node": "Fetch HackerOne", "type": "main", "index": 0 },
+          { "node": "Fetch Bugcrowd", "type": "main", "index": 0 },
+          { "node": "Fetch YesWeHack", "type": "main", "index": 0 },
+          { "node": "Fetch Intigriti (GitHub)", "type": "main", "index": 0 },
+          { "node": "Fetch HackenProof (GitHub)", "type": "main", "index": 0 },
+          { "node": "Fetch Immunefi (GitHub)", "type": "main", "index": 0 },
+          { "node": "Fetch Federacy (GitHub)", "type": "main", "index": 0 },
+          { "node": "Fetch Code4rena", "type": "main", "index": 0 },
+          { "node": "Fetch Sherlock", "type": "main", "index": 0 },
+          { "node": "Fetch Hats Finance", "type": "main", "index": 0 },
+          { "node": "Fetch Open Bug Bounty (RSS)", "type": "main", "index": 0 },
+          { "node": "Corporate Programs", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Fetch HackerOne": {
+      "main": [
+        [
+          { "node": "Parse HackerOne", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Fetch Bugcrowd": {
+      "main": [
+        [
+          { "node": "Parse Bugcrowd", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Fetch YesWeHack": {
+      "main": [
+        [
+          { "node": "Parse YesWeHack", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Fetch Intigriti (GitHub)": {
+      "main": [
+        [
+          { "node": "Parse Intigriti", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Fetch HackenProof (GitHub)": {
+      "main": [
+        [
+          { "node": "Parse HackenProof", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Fetch Immunefi (GitHub)": {
+      "main": [
+        [
+          { "node": "Parse Immunefi", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Fetch Federacy (GitHub)": {
+      "main": [
+        [
+          { "node": "Parse Federacy", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Fetch Code4rena": {
+      "main": [
+        [
+          { "node": "Parse Code4rena", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Fetch Sherlock": {
+      "main": [
+        [
+          { "node": "Parse Sherlock", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Fetch Hats Finance": {
+      "main": [
+        [
+          { "node": "Parse Hats Finance", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Fetch Open Bug Bounty (RSS)": {
+      "main": [
+        [
+          { "node": "Parse Open Bug Bounty", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Parse HackerOne": {
+      "main": [
+        [
+          { "node": "Merge All Programs", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Parse Bugcrowd": {
+      "main": [
+        [
+          { "node": "Merge All Programs", "type": "main", "index": 1 }
+        ]
+      ]
+    },
+    "Parse YesWeHack": {
+      "main": [
+        [
+          { "node": "Merge All Programs", "type": "main", "index": 2 }
+        ]
+      ]
+    },
+    "Parse Intigriti": {
+      "main": [
+        [
+          { "node": "Merge All Programs", "type": "main", "index": 3 }
+        ]
+      ]
+    },
+    "Parse HackenProof": {
+      "main": [
+        [
+          { "node": "Merge All Programs", "type": "main", "index": 4 }
+        ]
+      ]
+    },
+    "Parse Immunefi": {
+      "main": [
+        [
+          { "node": "Merge All Programs", "type": "main", "index": 5 }
+        ]
+      ]
+    },
+    "Parse Federacy": {
+      "main": [
+        [
+          { "node": "Merge All Programs", "type": "main", "index": 6 }
+        ]
+      ]
+    },
+    "Parse Code4rena": {
+      "main": [
+        [
+          { "node": "Merge All Programs", "type": "main", "index": 7 }
+        ]
+      ]
+    },
+    "Parse Sherlock": {
+      "main": [
+        [
+          { "node": "Merge All Programs", "type": "main", "index": 8 }
+        ]
+      ]
+    },
+    "Parse Hats Finance": {
+      "main": [
+        [
+          { "node": "Merge All Programs", "type": "main", "index": 9 }
+        ]
+      ]
+    },
+    "Parse Open Bug Bounty": {
+      "main": [
+        [
+          { "node": "Merge All Programs", "type": "main", "index": 10 }
+        ]
+      ]
+    },
+    "Corporate Programs": {
+      "main": [
+        [
+          { "node": "Merge All Programs", "type": "main", "index": 11 }
+        ]
+      ]
+    },
+    "Merge All Programs": {
+      "main": [
+        [
+          { "node": "Deduplicate & Filter", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Deduplicate & Filter": {
+      "main": [
+        [
+          { "node": "Has New Programs?", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Has New Programs?": {
+      "main": [
+        [
+          { "node": "No New Programs", "type": "main", "index": 0 }
+        ],
+        [
+          { "node": "Format Discord Embed", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "No New Programs": {
+      "main": [
+        [
+          { "node": "Send Status Message", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Send Status Message": {
+      "main": [
+        [
+          { "node": "Complete", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Format Discord Embed": {
+      "main": [
+        [
+          { "node": "Send Discord Notification", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Send Discord Notification": {
+      "main": [
+        [
+          { "node": "Rate Limit Wait", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Rate Limit Wait": {
+      "main": [
+        [
+          { "node": "Complete", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "all",
+    "timezone": "UTC"
+  },
+  "staticData": null,
+  "tags": ["bug-bounty", "security", "discord", "monitoring"],
+  "triggerCount": 2,
+  "updatedAt": "2026-01-16T00:00:00.000Z",
+  "versionId": "3.0.0"
+}
